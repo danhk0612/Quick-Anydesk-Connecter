@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -30,16 +31,16 @@ func TestOpenAIModelCatalog(t *testing.T) {
 		if req.URL.String() != "https://api.openai.com/v1/models" || req.Method != "GET" || req.Header.Get("Authorization") != "Bearer test-key" {
 			t.Fatal("unexpected model request")
 		}
-		return `{"data":[{"id":"vision-b"},{"id":"vision-a"}]}`
+		return `{"data":[{"id":"gpt-4.1-mini-2025-04-14"},{"id":"text-embedding-3-small"},{"id":"gpt-image-1"},{"id":"gpt-4.1-mini-unknown"},{"id":"gpt-4.1-mini"}]}`
 	})
 	ids, err := fetchOpenAIModels(context.Background(), "test-key")
-	if err != nil || !reflect.DeepEqual(ids, []string{"vision-a", "vision-b"}) {
+	if err != nil || !reflect.DeepEqual(ids, []string{"gpt-4.1-mini", "gpt-4.1-mini-2025-04-14"}) {
 		t.Fatalf("models %v, error %v", ids, err)
 	}
 }
 
 func TestAnalyzeWithSelectedProvider(t *testing.T) {
-	for _, tc := range []struct{ provider, endpoint string }{{openRouter, "https://openrouter.ai/api/v1/chat/completions"}, {openAI, "https://api.openai.com/v1/chat/completions"}} {
+	for _, tc := range []struct{ provider, endpoint, model string }{{openRouter, "https://openrouter.ai/api/v1/chat/completions", "custom/vision"}, {openAI, "https://api.openai.com/v1/chat/completions", "gpt-4.1-mini"}} {
 		t.Run(tc.provider, func(t *testing.T) {
 			mockAITransport(t, func(req *http.Request) string {
 				if req.Method != "POST" || req.URL.String() != tc.endpoint || req.Header.Get("Authorization") != "Bearer "+tc.provider+"-key" {
@@ -49,7 +50,7 @@ func TestAnalyzeWithSelectedProvider(t *testing.T) {
 				if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
 					t.Fatal(err)
 				}
-				if body["model"] != "chosen-model" {
+				if body["model"] != tc.model {
 					t.Fatal("incorrect model")
 				}
 				_, temp := body["temperature"]
@@ -60,11 +61,19 @@ func TestAnalyzeWithSelectedProvider(t *testing.T) {
 				}
 				return `{"choices":[{"message":{"content":"123456789"}}]}`
 			})
-			id, err := analyzeImageForAnyDesk([]byte("image"), tc.provider, "chosen-model", tc.provider+"-key")
+			id, err := analyzeImageForAnyDesk([]byte("image"), tc.provider, tc.model, tc.provider+"-key")
 			if err != nil || id != "123456789" {
 				t.Fatalf("result %q, error %v", id, err)
 			}
 		})
+	}
+}
+
+func TestUnverifiedOpenAIModelNeverSendsImage(t *testing.T) {
+	mockAITransport(t, func(*http.Request) string { t.Fatal("unexpected network request"); return "" })
+	_, err := analyzeImageForAnyDesk([]byte("image"), openAI, "gpt-image-1", "test-key")
+	if !errors.Is(err, errUnverifiedOpenAIModel) {
+		t.Fatalf("unexpected error %v", err)
 	}
 }
 

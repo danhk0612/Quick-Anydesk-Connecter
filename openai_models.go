@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"sort"
-	"strings"
 )
 
 func fetchOpenAIModels(ctx context.Context, key string) ([]string, error) {
@@ -34,7 +33,7 @@ func fetchOpenAIModels(ctx context.Context, key string) ([]string, error) {
 	}
 	models := make([]string, 0, len(catalog.Data))
 	for _, m := range catalog.Data {
-		if strings.TrimSpace(m.ID) != "" {
+		if supportsOpenAIImageAnalysis(m.ID) {
 			models = append(models, m.ID)
 		}
 	}

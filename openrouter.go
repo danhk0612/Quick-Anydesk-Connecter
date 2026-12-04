@@ -177,7 +177,7 @@ func ensureAIReady() bool {
 		return false
 	}
 	if key != "" {
-		if provider == openAI && aiConfig.OpenAIModel != "" {
+		if provider == openAI && supportsOpenAIImageAnalysis(aiConfig.OpenAIModel) {
 			return true
 		}
 		if provider == openRouter && validateOpenRouterKey(key) == nil {
@@ -211,6 +211,9 @@ func analyzeImageForAnyDesk(pngData []byte, provider, model, key string) (string
 	key = normalizeAPIKeyInput(key)
 	if key == "" {
 		return "", fmt.Errorf("%s", currentMessages().errAIKeyEmpty)
+	}
+	if provider == openAI && !supportsOpenAIImageAnalysis(model) {
+		return "", errUnverifiedOpenAIModel
 	}
 	prompt := "Inspect this screenshot for an AnyDesk address. An AnyDesk address must be exactly 9 or 10 digits. Return only the single numeric address. If none exists, return NONE. If multiple possible 9 or 10 digit addresses exist, return MULTIPLE. Do not return any other text."
 	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngData)
@@ -318,6 +321,8 @@ func showImageAnalysisError(err error) {
 	m := currentMessages()
 	text := err.Error()
 	switch {
+	case errors.Is(err, errUnverifiedOpenAIModel):
+		text = aiLabel("저장된 OpenAI 모델은 이미지 분석 호환 목록에 없습니다. AI 설정 → OpenAI에서 모델을 다시 선택하세요.", "The saved OpenAI model is outside the verified image-analysis list. Select a model in AI Settings → OpenAI.")
 	case errors.Is(err, errAnyDeskNotFound):
 		text = m.anyDeskNotFoundInImage
 	case errors.Is(err, errMultipleAnyDeskIDs):
