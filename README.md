@@ -131,7 +131,7 @@ Image analysis remains focused on reading numeric AnyDesk IDs from screenshots. 
 
 In **AI Settings → OpenRouter**, you can enter both the API Key and the model ID directly. The dialog also includes a button that opens the OpenRouter API Keys page. The default model is `google/gemma-4-26b-a4b-it:free`, but the model field is not restricted to a predefined list. Any OpenRouter model that accepts image input can be entered.
 
-Under **AI Settings → OpenAI**, entering a key automatically loads the models available to that account. Search by any part of the ID, select a chat model that supports image input, and save. The catalog can also contain models for other tasks.
+Under **AI Settings → OpenAI**, entering a key loads the account catalog and displays only model IDs documented by OpenAI to support image input, text output, and Chat Completions. Search by any part of the ID, select a model, and save. New models appear after the app’s compatibility list is updated. Reselect the model if a previously saved ID is outside the list.
 
 ### Suggested OpenRouter image models
 

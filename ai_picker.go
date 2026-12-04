@@ -126,7 +126,9 @@ func (p *modelPicker) filter() {
 	}
 	if p.models != nil {
 		hint := aiLabel("이미지 입력을 지원하는 채팅 모델을 선택하세요.", "Select a chat model that supports image input.")
-		if count == 0 {
+		if len(p.models) == 0 {
+			hint = aiLabel("이 키로 사용할 수 있는 호환 이미지 분석 모델이 없습니다.", "No verified image-analysis models are available for this key.")
+		} else if count == 0 {
 			hint = aiLabel("일치하는 모델이 없습니다.", "No matching models.")
 		}
 		controlText(p.status, wmSetText, hint)
