@@ -26,6 +26,6 @@ func validateAnyDeskPasswordInput(value string) error {
 	return nil
 }
 
-func normalizeOpenRouterKeyInput(value string) string {
+func normalizeAPIKeyInput(value string) string {
 	return strings.TrimSpace(value)
 }

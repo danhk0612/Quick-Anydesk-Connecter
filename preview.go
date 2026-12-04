@@ -16,7 +16,7 @@ var (
 	previewBitmap   uintptr
 )
 
-func showImagePreviewConfirm(img image.Image) (bool, error) {
+func showImagePreviewConfirm(img image.Image, provider string) (bool, error) {
 	if dialogActive {
 		return false, errCancelled
 	}
@@ -59,7 +59,7 @@ func showImagePreviewConfirm(img image.Image) (bool, error) {
 	staticClass := utf16Ptr("STATIC")
 	imageCtl, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(staticClass)), 0, WS_CHILD|WS_VISIBLE|SS_BITMAP, uintptr((width-imgW)/2), 24, uintptr(imgW), uintptr(imgH), previewWindow, 0, hInstance, 0)
 	procSendMessageW.Call(imageCtl, STM_SETIMAGE, IMAGE_BITMAP, hbmp)
-	text := utf16Ptr(currentMessages().imagePreviewQuestion)
+	text := utf16Ptr(currentMessages().imagePreviewQuestion + " (" + provider + ")")
 	desc, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(staticClass)), uintptr(unsafe.Pointer(text)), WS_CHILD|WS_VISIBLE, 20, uintptr(imgH+48), uintptr(width-40), 24, previewWindow, 0, hInstance, 0)
 	setFont(desc, font)
 	buttonClass := utf16Ptr("BUTTON")

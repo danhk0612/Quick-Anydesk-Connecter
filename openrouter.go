@@ -19,23 +19,23 @@ const (
 	defaultOpenRouterModel = "google/gemma-4-26b-a4b-it:free"
 )
 
-type openRouterHTTPError struct {
+type aiHTTPError struct {
 	kind   error
 	status int
 	detail string
 	model  string
 }
 
-func (e *openRouterHTTPError) Error() string {
+func (e *aiHTTPError) Error() string {
 	if e.detail != "" {
 		return fmt.Sprintf("%s: %s", e.kind.Error(), e.detail)
 	}
 	return e.kind.Error()
 }
 
-func (e *openRouterHTTPError) Unwrap() error { return e.kind }
+func (e *aiHTTPError) Unwrap() error { return e.kind }
 
-func parseOpenRouterErrorDetail(raw []byte) string {
+func parseAIErrorDetail(raw []byte) string {
 	var payload struct {
 		Error struct {
 			Message  string `json:"message"`
@@ -63,14 +63,14 @@ func parseOpenRouterErrorDetail(raw []byte) string {
 	return detail
 }
 
-func categorizedOpenRouterError(kind error, status int, raw []byte, model string) error {
-	return &openRouterHTTPError{
-		kind: kind, status: status, detail: parseOpenRouterErrorDetail(raw), model: model,
+func categorizedAIError(kind error, status int, raw []byte, model string) error {
+	return &aiHTTPError{
+		kind: kind, status: status, detail: parseAIErrorDetail(raw), model: model,
 	}
 }
 
 func isUpstreamProviderRateLimit(raw []byte) bool {
-	detail := strings.ToLower(parseOpenRouterErrorDetail(raw))
+	detail := strings.ToLower(parseAIErrorDetail(raw))
 	markers := []string{
 		"temporarily rate-limited upstream",
 		"rate-limited upstream",
@@ -86,9 +86,9 @@ func isUpstreamProviderRateLimit(raw []byte) bool {
 }
 
 func validateOpenRouterKey(key string) error {
-	key = normalizeOpenRouterKeyInput(key)
+	key = normalizeAPIKeyInput(key)
 	if key == "" {
-		return fmt.Errorf("%s", currentMessages().errOpenRouterKeyEmpty)
+		return fmt.Errorf("%s", currentMessages().errAIKeyEmpty)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -103,9 +103,9 @@ func validateOpenRouterKey(key string) error {
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			return errOpenRouterTimeout
+			return errAITimeout
 		}
-		return fmt.Errorf("%w: %v", errOpenRouterNetwork, err)
+		return fmt.Errorf("%w: %v", errAINetwork, err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
@@ -114,90 +114,86 @@ func validateOpenRouterKey(key string) error {
 	case http.StatusOK:
 		return nil
 	case http.StatusBadRequest:
-		return errOpenRouterBadRequest
+		return errAIBadRequest
 	case http.StatusNotFound:
-		return errOpenRouterModelUnavailable
+		return errAIModelUnavailable
 	case http.StatusUnauthorized:
-		return errOpenRouterUnauthorized
+		return errAIUnauthorized
 	case http.StatusForbidden:
-		return errOpenRouterForbidden
+		return errAIForbidden
 	case http.StatusTooManyRequests:
-		return errOpenRouterRateLimit
+		return errAIRateLimit
 	default:
 		if resp.StatusCode >= 500 {
-			return errOpenRouterServer
+			return errAIServer
 		}
 		return fmt.Errorf("OpenRouter HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 }
 
-func configureOpenRouter() bool {
-	existingKey, _ := loadOpenRouterAPIKey()
-	key, model, err := askOpenRouterSettings(existingKey, openRouterModel)
+func configureAI(provider string) bool {
+	existingKey, err := loadAPIKey(provider)
+	if err != nil {
+		showError(err.Error())
+		return false
+	}
+	key, model, err := askAISettings(provider, existingKey, aiConfig.model(provider))
 	if err != nil {
 		return false
 	}
-	key = normalizeOpenRouterKeyInput(key)
-	if err := validateOpenRouterKey(key); err != nil {
-		showOpenRouterError(err)
-		return false
+	key = strings.TrimSpace(key)
+	if provider == openRouter {
+		if err := validateOpenRouterKey(key); err != nil {
+			showImageAnalysisError(err)
+			return false
+		}
 	}
-	if err := saveOpenRouterAPIKey(key); err != nil {
+	if err := saveAPIKey(provider, key); err != nil {
 		showError(err.Error())
 		return false
 	}
-	oldModel := openRouterModel
-	openRouterModel = strings.TrimSpace(model)
+	previous := aiConfig
+	aiConfig.Provider = provider
+	if provider == openAI {
+		aiConfig.OpenAIModel = model
+	} else {
+		aiConfig.RouterModel = model
+	}
 	if err := persistConfig(); err != nil {
-		openRouterModel = oldModel
+		aiConfig = previous
+		_ = replaceAPIKey(provider, existingKey)
 		showError(err.Error())
 		return false
 	}
-	messageBox(mainWindow, currentMessages().openRouterSaved, "Quick Anydesk Connect", MB_OK|MB_TOPMOST|MB_SETFOREGROUND)
+	messageBox(mainWindow, currentMessages().aiSettingsSaved, "Quick Anydesk Connect", MB_OK|MB_TOPMOST|MB_SETFOREGROUND)
 	return true
 }
 
-func ensureOpenRouterReady() bool {
-	key, err := loadOpenRouterAPIKey()
+func ensureAIReady() bool {
+	provider := aiConfig.Provider
+	key, err := loadAPIKey(provider)
 	if err != nil {
 		showError(err.Error())
 		return false
 	}
 	if key != "" {
-		if err := validateOpenRouterKey(key); err == nil {
+		if provider == openAI && aiConfig.OpenAIModel != "" {
+			return true
+		}
+		if provider == openRouter && validateOpenRouterKey(key) == nil {
 			return true
 		}
 	}
-	return configureOpenRouter()
-}
-
-func showOpenRouterError(err error) {
-	m := currentMessages()
-	text := err.Error()
-	switch err {
-	case errOpenRouterUnauthorized:
-		text = m.errOpenRouterUnauthorized
-	case errOpenRouterForbidden:
-		text = m.errOpenRouterForbidden
-	case errOpenRouterRateLimit:
-		text = m.errOpenRouterRateLimit
-	case errOpenRouterServer:
-		text = m.errOpenRouterServer
-	case errOpenRouterTimeout:
-		text = m.errOpenRouterTimeout
-	case errOpenRouterBadRequest:
-		text = m.errOpenRouterBadRequest
-	case errOpenRouterModelUnavailable:
-		text = m.errOpenRouterModelUnavailable
-	default:
-		if strings.Contains(err.Error(), errOpenRouterNetwork.Error()) {
-			text = m.errOpenRouterNetwork
+	if key == "" {
+		provider = chooseInitialProvider()
+		if provider == "" {
+			return false
 		}
 	}
-	showError(text)
+	return configureAI(provider)
 }
 
-type openRouterChatResponse struct {
+type aiChatResponse struct {
 	Choices []struct {
 		Message struct {
 			Content string `json:"content"`
@@ -211,25 +207,27 @@ type openRouterChatResponse struct {
 
 var digitSequencePattern = regexp.MustCompile(`\d+`)
 
-func analyzeImageForAnyDesk(pngData []byte) (string, error) {
-	key, err := loadOpenRouterAPIKey()
-	if err != nil {
-		return "", err
-	}
-	key = normalizeOpenRouterKeyInput(key)
+func analyzeImageForAnyDesk(pngData []byte, provider, model, key string) (string, error) {
+	key = normalizeAPIKeyInput(key)
 	if key == "" {
-		return "", fmt.Errorf("%s", currentMessages().errOpenRouterKeyEmpty)
+		return "", fmt.Errorf("%s", currentMessages().errAIKeyEmpty)
 	}
 	prompt := "Inspect this screenshot for an AnyDesk address. An AnyDesk address must be exactly 9 or 10 digits. Return only the single numeric address. If none exists, return NONE. If multiple possible 9 or 10 digit addresses exist, return MULTIPLE. Do not return any other text."
 	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngData)
 	payload := map[string]interface{}{
-		"model":       openRouterModel,
-		"temperature": 0,
-		"max_tokens":  32,
+		"model": model,
+
 		"messages": []interface{}{map[string]interface{}{"role": "user", "content": []interface{}{
 			map[string]interface{}{"type": "text", "text": prompt},
 			map[string]interface{}{"type": "image_url", "image_url": map[string]interface{}{"url": dataURL}},
 		}}},
+	}
+	endpoint := "https://openrouter.ai/api/v1/chat/completions"
+	if provider == openAI {
+		endpoint = "https://api.openai.com/v1/chat/completions"
+	} else {
+		payload["temperature"] = 0
+		payload["max_tokens"] = 32
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -237,55 +235,57 @@ func analyzeImageForAnyDesk(pngData []byte) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://openrouter.ai/api/v1/chat/completions", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Quick-Anydesk-Connect/1.1")
-	req.Header.Set("X-OpenRouter-Title", "Quick Anydesk Connect")
+	if provider == openRouter {
+		req.Header.Set("X-OpenRouter-Title", "Quick Anydesk Connect")
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			return "", errOpenRouterTimeout
+			return "", errAITimeout
 		}
-		return "", fmt.Errorf("%w: %v", errOpenRouterNetwork, err)
+		return "", fmt.Errorf("%w: %v", errAINetwork, err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusPaymentRequired:
-		return "", categorizedOpenRouterError(errOpenRouterPayment, resp.StatusCode, raw, openRouterModel)
+		return "", categorizedAIError(errAIPayment, resp.StatusCode, raw, model)
 	case http.StatusBadRequest:
-		return "", categorizedOpenRouterError(errOpenRouterBadRequest, resp.StatusCode, raw, openRouterModel)
+		return "", categorizedAIError(errAIBadRequest, resp.StatusCode, raw, model)
 	case http.StatusNotFound:
-		return "", categorizedOpenRouterError(errOpenRouterModelUnavailable, resp.StatusCode, raw, openRouterModel)
+		return "", categorizedAIError(errAIModelUnavailable, resp.StatusCode, raw, model)
 	case http.StatusUnauthorized:
-		return "", categorizedOpenRouterError(errOpenRouterUnauthorized, resp.StatusCode, raw, openRouterModel)
+		return "", categorizedAIError(errAIUnauthorized, resp.StatusCode, raw, model)
 	case http.StatusForbidden:
-		return "", categorizedOpenRouterError(errOpenRouterForbidden, resp.StatusCode, raw, openRouterModel)
+		return "", categorizedAIError(errAIForbidden, resp.StatusCode, raw, model)
 	case http.StatusTooManyRequests:
-		if isUpstreamProviderRateLimit(raw) {
-			return "", categorizedOpenRouterError(errOpenRouterUpstreamRateLimit, resp.StatusCode, raw, openRouterModel)
+		if provider == openRouter && isUpstreamProviderRateLimit(raw) {
+			return "", categorizedAIError(errAIUpstreamRateLimit, resp.StatusCode, raw, model)
 		}
-		return "", categorizedOpenRouterError(errOpenRouterRateLimit, resp.StatusCode, raw, openRouterModel)
+		return "", categorizedAIError(errAIRateLimit, resp.StatusCode, raw, model)
 	default:
 		if resp.StatusCode >= 500 {
-			return "", categorizedOpenRouterError(errOpenRouterServer, resp.StatusCode, raw, openRouterModel)
+			return "", categorizedAIError(errAIServer, resp.StatusCode, raw, model)
 		}
-		return "", fmt.Errorf("OpenRouter HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return "", fmt.Errorf("%s HTTP %d: %s", provider, resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
-	var parsed openRouterChatResponse
+	var parsed aiChatResponse
 	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return "", errOpenRouterInvalidResponse
+		return "", errAIInvalidResponse
 	}
 	if parsed.Error != nil {
-		return "", fmt.Errorf("OpenRouter: %s", parsed.Error.Message)
+		return "", fmt.Errorf("%s: %s", provider, parsed.Error.Message)
 	}
 	if len(parsed.Choices) == 0 {
-		return "", errOpenRouterInvalidResponse
+		return "", errAIInvalidResponse
 	}
 	content := strings.TrimSpace(parsed.Choices[0].Message.Content)
 	upper := strings.ToUpper(content)
@@ -303,7 +303,7 @@ func analyzeImageForAnyDesk(pngData []byte) (string, error) {
 		}
 	}
 	if len(uniq) == 0 {
-		return "", errOpenRouterInvalidResponse
+		return "", errAIInvalidResponse
 	}
 	if len(uniq) > 1 {
 		return "", errMultipleAnyDeskIDs
@@ -311,7 +311,7 @@ func analyzeImageForAnyDesk(pngData []byte) (string, error) {
 	for id := range uniq {
 		return id, nil
 	}
-	return "", errOpenRouterInvalidResponse
+	return "", errAIInvalidResponse
 }
 
 func showImageAnalysisError(err error) {
@@ -322,38 +322,38 @@ func showImageAnalysisError(err error) {
 		text = m.anyDeskNotFoundInImage
 	case errors.Is(err, errMultipleAnyDeskIDs):
 		text = m.multipleAnyDeskIDs
-	case errors.Is(err, errOpenRouterPayment):
-		text = m.errOpenRouterPayment
-	case errors.Is(err, errOpenRouterUnauthorized):
-		text = m.errOpenRouterUnauthorized
-	case errors.Is(err, errOpenRouterForbidden):
-		text = m.errOpenRouterForbidden
-	case errors.Is(err, errOpenRouterUpstreamRateLimit):
-		text = m.errOpenRouterUpstreamRateLimit
-	case errors.Is(err, errOpenRouterRateLimit):
-		text = m.errOpenRouterRateLimit
-	case errors.Is(err, errOpenRouterServer):
-		text = m.errOpenRouterServer
-	case errors.Is(err, errOpenRouterTimeout):
+	case errors.Is(err, errAIPayment):
+		text = m.errAIPayment
+	case errors.Is(err, errAIUnauthorized):
+		text = m.errAIUnauthorized
+	case errors.Is(err, errAIForbidden):
+		text = m.errAIForbidden
+	case errors.Is(err, errAIUpstreamRateLimit):
+		text = m.errAIUpstreamRateLimit
+	case errors.Is(err, errAIRateLimit):
+		text = m.errAIRateLimit
+	case errors.Is(err, errAIServer):
+		text = m.errAIServer
+	case errors.Is(err, errAITimeout):
 		text = m.errImageAnalysisTimeout
-	case errors.Is(err, errOpenRouterInvalidResponse):
-		text = m.errOpenRouterInvalidResponse
-	case errors.Is(err, errOpenRouterBadRequest):
-		text = m.errOpenRouterBadRequest
-	case errors.Is(err, errOpenRouterModelUnavailable):
-		text = m.errOpenRouterModelUnavailable
+	case errors.Is(err, errAIInvalidResponse):
+		text = m.errAIInvalidResponse
+	case errors.Is(err, errAIBadRequest):
+		text = m.errAIBadRequest
+	case errors.Is(err, errAIModelUnavailable):
+		text = m.errAIModelUnavailable
 	default:
-		if strings.Contains(err.Error(), errOpenRouterNetwork.Error()) {
-			text = m.errOpenRouterNetwork
+		if strings.Contains(err.Error(), errAINetwork.Error()) {
+			text = m.errAINetwork
 		}
 	}
-	var httpErr *openRouterHTTPError
+	var httpErr *aiHTTPError
 	if errors.As(err, &httpErr) {
 		if detail := strings.TrimSpace(httpErr.detail); detail != "" {
-			text += "\n\n" + m.openRouterResponseDetail + "\n" + detail
+			text += "\n\n" + m.aiResponseDetail + "\n" + detail
 		}
 		if model := strings.TrimSpace(httpErr.model); model != "" {
-			text += "\n\n" + m.openRouterModelDetail + "\n" + model
+			text += "\n\n" + m.aiModelDetail + "\n" + model
 		}
 	}
 	showError(text)
