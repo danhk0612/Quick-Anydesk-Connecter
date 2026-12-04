@@ -61,7 +61,7 @@ func main() {
 		showError(err.Error())
 		return
 	}
-	password, language, imageAnalysisEnabled, openRouterModel, err = loadOrCreateConfig(configPath)
+	password, language, imageAnalysisEnabled, aiConfig, err = loadOrCreateConfig(configPath)
 	if err != nil {
 		if !errors.Is(err, errCancelled) {
 			showError(err.Error())

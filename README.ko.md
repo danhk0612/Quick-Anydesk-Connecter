@@ -17,10 +17,10 @@ Quick Anydesk Connect는 반복적인 AnyDesk 원격 지원 접속 절차를 간
 - AnyDesk가 완전히 종료된 경우 먼저 AnyDesk를 시작한 뒤 초기화 후 접속
 - Windows 시작 프로그램 체크 토글
 - GitHub Releases 기반 수동 업데이트 확인, SHA-256 검증, 진행률/현재 상태 표시, 교체 전 취소, 자동 재시작 카운트다운
-- 클립보드 이미지 미리보기 후 사용자 승인 시 OpenRouter Vision으로 AnyDesk 번호 분석
-- OpenRouter API Key는 Windows Credential Manager에 저장
+- 클립보드 이미지 미리보기 후 사용자 승인 시 선택한 공급자(OpenRouter 또는 OpenAI)로 AnyDesk 번호 분석
+- 공급자별 API 키는 Windows Credential Manager에 저장
 - 설정 초기화 / 백업 / 복원
-- 상황별 OpenRouter/네트워크/분석 오류 안내
+- 상황별 AI 공급자/네트워크/분석 오류 안내
 - 한국어/영어 UI
 - 트레이 메뉴에서 재시작 없이 언어 변경
 - 기본 언어 한국어
@@ -62,7 +62,7 @@ C:\Program Files\AnyDesk\AnyDesk.exe
 - 이미지 자동 분석
 - 시작 프로그램
 - 기본 암호 수정
-- OpenRouter 설정
+- AI 설정 → OpenRouter / OpenAI
 - 업데이트 확인
 - 설정 백업
 - 설정 복원
@@ -90,8 +90,14 @@ password=YOUR_PASSWORD
 language=ko
 image_analysis=false
 
+[ai]
+provider=openrouter
+
 [openrouter]
 model=google/gemma-4-26b-a4b-it:free
+
+[openai]
+model=
 ```
 
 지원 언어:
@@ -106,26 +112,28 @@ model=google/gemma-4-26b-a4b-it:free
 
 ### 설정 백업 / 복원 / 초기화
 
-**설정 백업**은 현재 AnyDesk 기본 암호, 언어, 이미지 분석 설정, OpenRouter 모델 및 Windows Credential Manager에 저장된 OpenRouter API Key를 `.qacbackup` 파일로 저장합니다. **시작 프로그램** 등록 상태는 백업/복원/초기화 대상에 포함하지 않습니다.
+**설정 백업**은 현재 AnyDesk 기본 암호, 언어, 이미지 분석 설정, 활성 공급자, 공급자별 모델 및 Windows Credential Manager에 저장된 두 공급자의 API 키를 `.qacbackup` 파일로 저장합니다. **시작 프로그램** 등록 상태는 백업/복원/초기화 대상에 포함하지 않습니다.
 
-**설정 복원**은 백업 파일을 먼저 검증한 뒤 현재 설정과 OpenRouter API Key를 교체합니다. **설정 초기화**는 앱 설정과 OpenRouter API Key를 초기화하고 새 기본 AnyDesk 암호를 다시 입력하도록 합니다.
+**설정 복원**은 백업 파일을 먼저 검증한 뒤 현재 설정과 두 공급자의 API 키를 교체합니다. **설정 초기화**는 앱 설정과 두 공급자의 API 키를 초기화하고 새 기본 AnyDesk 암호를 다시 입력하도록 합니다.
 
 > [!IMPORTANT]
-> `.qacbackup` 파일에는 AnyDesk 기본 암호와 OpenRouter API Key가 읽을 수 있는 형태로 포함됩니다. 다른 사람에게 공유하지 말고 안전한 위치에 보관하십시오.
+> `.qacbackup` 파일에는 AnyDesk 기본 암호와 두 공급자의 API 키가 읽을 수 있는 형태로 포함됩니다. 다른 사람에게 공유하지 말고 안전한 위치에 보관하십시오.
 
 ## 이미지 자동 분석
 
 이미지 자동 분석은 기본적으로 꺼져 있습니다. 트레이 메뉴에서 활성화할 수 있습니다.
 
-최초 활성화 시 OpenRouter API Key를 입력하면 비용이 발생하지 않는 `GET /api/v1/key` 요청으로 키를 검증한 뒤 Windows Credential Manager에 저장합니다. API Key는 `config.ini`에 저장하지 않습니다.
+트레이의 **AI 설정**에서 OpenRouter 또는 OpenAI를 선택합니다. 체크 표시는 현재 공급자이며 새 설정을 저장하면 전환됩니다. 기존 설정과 v1 백업은 OpenRouter로 인식합니다. 키는 공급자별로 Windows 자격 증명에 저장합니다. API Key는 `config.ini`에 저장하지 않습니다.
 
-이미지가 클립보드에 복사되면 곧바로 외부로 전송하지 않습니다. 먼저 이미지 미리보기와 **분석 / 무시** 버튼을 표시하며, 사용자가 **분석**을 선택한 경우에만 이미지가 OpenRouter로 전송됩니다. 미리보기는 화면에 맞게 고품질 보간으로 축소하며, 분석용 이미지는 원본이 큰 경우에만 비율을 유지한 채 긴 변 최대 1600px로 축소한 뒤 전송합니다. 작은 이미지는 확대하지 않습니다.
+이미지가 클립보드에 복사되면 곧바로 외부로 전송하지 않습니다. 먼저 이미지 미리보기와 **분석 / 무시** 버튼을 표시하며, 사용자가 **분석**을 선택한 경우에만 이미지가 선택한 공급자로 전송됩니다. 미리보기는 화면에 맞게 고품질 보간으로 축소하며, 분석용 이미지는 원본이 큰 경우에만 비율을 유지한 채 긴 변 최대 1600px로 축소한 뒤 전송합니다. 작은 이미지는 확대하지 않습니다.
 
 이미지 분석은 기존대로 스크린샷에서 숫자형 AnyDesk ID를 읽는 용도로 유지합니다. Alias 판별은 클립보드 텍스트와 수동 주소 입력에만 적용되며 이미지 분석 결과에는 적용하지 않습니다.
 
-**OpenRouter 설정**에서는 API Key와 모델 ID를 모두 직접 입력할 수 있습니다. 같은 창의 버튼으로 OpenRouter API Key 발급 페이지도 열 수 있습니다. 기본 모델은 `google/gemma-4-26b-a4b-it:free`이지만 모델 입력란은 정해진 목록으로 제한하지 않습니다. 이미지 입력을 지원하는 OpenRouter 모델이면 원하는 모델 ID를 직접 입력할 수 있습니다.
+**AI 설정 → OpenRouter**에서는 API Key와 모델 ID를 모두 직접 입력할 수 있습니다. 같은 창의 버튼으로 OpenRouter API Key 발급 페이지도 열 수 있습니다. 기본 모델은 `google/gemma-4-26b-a4b-it:free`이지만 모델 입력란은 정해진 목록으로 제한하지 않습니다. 이미지 입력을 지원하는 OpenRouter 모델이면 원하는 모델 ID를 직접 입력할 수 있습니다.
 
-### 추천 이미지 분석 모델
+**AI 설정 → OpenAI**에서 키를 입력하면 계정의 모델 목록을 자동으로 조회합니다. 모델 ID 일부로 검색한 다음 이미지 입력을 지원하는 채팅 모델을 선택하고 저장하세요. 목록에는 다른 용도의 모델도 포함될 수 있습니다.
+
+### OpenRouter 추천 이미지 분석 모델
 
 아래 목록은 스크린샷에서 짧은 AnyDesk 번호를 읽는 용도로 검토하기 좋은 예시입니다. OpenRouter의 모델 가용성, 가격, 요청 제한, 모델 ID는 변경될 수 있으므로 실제 사용 전 현재 모델 페이지를 확인하십시오.
 
@@ -136,12 +144,12 @@ model=google/gemma-4-26b-a4b-it:free
 | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | 무료 | 이미지 입력을 지원하는 범용 멀티모달 모델입니다. |
 | `google/gemini-2.5-flash-lite` | 유료, 저비용 | 단순 번호 추출 용도에서 안정적인 대안으로 사용할 수 있습니다. |
 
-무료 모델에서 upstream provider 요청 제한 오류가 발생하면 잠시 후 다시 시도하거나 **OpenRouter 설정**에서 다른 모델로 변경하십시오. 프로그램은 이 상황을 일반적인 OpenRouter/계정 요청 한도와 구분하고, 가능한 경우 provider의 실제 오류 응답도 함께 표시합니다.
+무료 모델에서 upstream provider 요청 제한 오류가 발생하면 잠시 후 다시 시도하거나 **AI 설정 → OpenRouter**에서 다른 모델로 변경하십시오. 프로그램은 이 상황을 일반적인 OpenRouter/계정 요청 한도와 구분하고, 가능한 경우 provider의 실제 오류 응답도 함께 표시합니다.
 
 > [!IMPORTANT]
-> 사용자가 분석을 승인한 클립보드 이미지는 OpenRouter와 선택한 모델 제공자에게 전송됩니다. 무료 모델 제공자는 자체적인 로깅, 보관, 가용성 및 요청 제한 정책을 적용할 수 있습니다. 민감한 이미지라면 외부 서비스 전송에 동의할 수 있는 경우에만 분석하십시오.
+> 사용자가 분석을 승인한 클립보드 이미지는 OpenAI 선택 시 OpenAI로, OpenRouter 선택 시 OpenRouter와 해당 모델 제공자로 전송됩니다. 무료 모델 제공자는 자체적인 로깅, 보관, 가용성 및 요청 제한 정책을 적용할 수 있습니다. 민감한 이미지라면 외부 서비스 전송에 동의할 수 있는 경우에만 분석하십시오.
 
-OpenRouter는 별도 서비스이며 사용량에 따라 API 비용이 발생할 수 있습니다. API Key는 <https://openrouter.ai/settings/keys>에서 생성하거나 관리할 수 있습니다.
+OpenAI와 OpenRouter는 별도 서비스이며 사용량에 따라 API 비용이 발생할 수 있습니다. API Key는 <https://openrouter.ai/settings/keys>에서 생성하거나 관리할 수 있습니다.
 
 ## AnyDesk 주소 판별
 

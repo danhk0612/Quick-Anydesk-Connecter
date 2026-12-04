@@ -8,14 +8,12 @@ import (
 	"unsafe"
 )
 
-const openRouterCredentialTarget = "QuickAnydeskConnect/OpenRouter"
-
-func saveOpenRouterAPIKey(key string) error {
-	key = normalizeOpenRouterKeyInput(key)
+func saveAPIKey(provider, key string) error {
+	key = normalizeAPIKeyInput(key)
 	if key == "" {
-		return fmt.Errorf("%s", currentMessages().errOpenRouterKeyEmpty)
+		return fmt.Errorf("%s", currentMessages().errAIKeyEmpty)
 	}
-	target, _ := syscall.UTF16PtrFromString(openRouterCredentialTarget)
+	target, _ := syscall.UTF16PtrFromString("QuickAnydeskConnect/" + provider)
 	username, _ := syscall.UTF16PtrFromString("Quick Anydesk Connect")
 	blob := []byte(key)
 
@@ -37,8 +35,8 @@ func saveOpenRouterAPIKey(key string) error {
 	return nil
 }
 
-func loadOpenRouterAPIKey() (string, error) {
-	target, _ := syscall.UTF16PtrFromString(openRouterCredentialTarget)
+func loadAPIKey(provider string) (string, error) {
+	target, _ := syscall.UTF16PtrFromString("QuickAnydeskConnect/" + provider)
 	var pCred uintptr
 	r, _, err := procCredReadW.Call(
 		uintptr(unsafe.Pointer(target)),
@@ -59,5 +57,5 @@ func loadOpenRouterAPIKey() (string, error) {
 		return "", nil
 	}
 	data := unsafe.Slice(cred.CredentialBlob, int(cred.CredentialBlobSize))
-	return normalizeOpenRouterKeyInput(string(append([]byte(nil), data...))), nil
+	return normalizeAPIKeyInput(string(append([]byte(nil), data...))), nil
 }

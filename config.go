@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func loadOrCreateConfig(path string) (string, string, bool, string, error) {
+func loadOrCreateConfig(path string) (string, string, bool, aiSettings, error) {
 	p, lang, imageEnabled, model, err := readConfig(path)
 	if err == nil {
 		if lang != "en" {
@@ -17,14 +17,14 @@ func loadOrCreateConfig(path string) (string, string, bool, string, error) {
 	}
 
 	if !os.IsNotExist(err) {
-		return "", "ko", false, defaultOpenRouterModel, err
+		return "", "ko", false, defaultAISettings(), err
 	}
 
 	language = "ko"
 	for {
 		p, err = askPassword()
 		if err != nil {
-			return "", "ko", false, defaultOpenRouterModel, err
+			return "", "ko", false, defaultAISettings(), err
 		}
 		p = normalizeAnyDeskPasswordInput(p)
 		if err := validateAnyDeskPasswordInput(p); err != nil {
@@ -34,16 +34,16 @@ func loadOrCreateConfig(path string) (string, string, bool, string, error) {
 		break
 	}
 
-	if err := saveConfig(path, p, "ko", false, defaultOpenRouterModel); err != nil {
-		return "", "ko", false, defaultOpenRouterModel, err
+	if err := saveConfig(path, p, "ko", false, defaultAISettings()); err != nil {
+		return "", "ko", false, defaultAISettings(), err
 	}
-	return p, "ko", false, defaultOpenRouterModel, nil
+	return p, "ko", false, defaultAISettings(), nil
 }
 
-func readConfig(path string) (string, string, bool, string, error) {
+func readConfig(path string) (string, string, bool, aiSettings, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", "ko", false, defaultOpenRouterModel, err
+		return "", "ko", false, defaultAISettings(), err
 	}
 	defer f.Close()
 
@@ -52,7 +52,7 @@ func readConfig(path string) (string, string, bool, string, error) {
 	p := ""
 	lang := "ko"
 	imageEnabled := false
-	model := defaultOpenRouterModel
+	model := defaultAISettings()
 
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -85,26 +85,34 @@ func readConfig(path string) (string, string, bool, string, error) {
 			case "image_analysis":
 				imageEnabled = strings.EqualFold(strings.TrimSpace(value), "true") || strings.TrimSpace(value) == "1"
 			}
+		case "ai":
+			if key == "provider" && strings.EqualFold(strings.TrimSpace(value), "openai") {
+				model.Provider = openAI
+			}
+		case "openai":
+			if key == "model" {
+				model.OpenAIModel = strings.TrimSpace(value)
+			}
 		case "openrouter":
 			if key == "model" && strings.TrimSpace(value) != "" {
-				model = strings.TrimSpace(value)
+				model.RouterModel = strings.TrimSpace(value)
 			}
 		}
 	}
 
 	if err := scanner.Err(); err != nil {
-		return "", "ko", false, defaultOpenRouterModel, fmt.Errorf(currentMessages().errConfigRead, err)
+		return "", "ko", false, defaultAISettings(), fmt.Errorf(currentMessages().errConfigRead, err)
 	}
 	if p == "" {
-		return "", "ko", false, defaultOpenRouterModel, fmt.Errorf("%s", currentMessages().errPasswordMissing)
+		return "", "ko", false, defaultAISettings(), fmt.Errorf("%s", currentMessages().errPasswordMissing)
 	}
 	if err := validateAnyDeskPasswordInput(p); err != nil {
-		return "", "ko", false, defaultOpenRouterModel, err
+		return "", "ko", false, defaultAISettings(), err
 	}
 	return p, lang, imageEnabled, model, nil
 }
 
-func saveConfig(path, p, lang string, imageEnabled bool, model string) error {
+func saveConfig(path, p, lang string, imageEnabled bool, model aiSettings) error {
 	p = normalizeAnyDeskPasswordInput(p)
 	if err := validateAnyDeskPasswordInput(p); err != nil {
 		return err
@@ -112,16 +120,13 @@ func saveConfig(path, p, lang string, imageEnabled bool, model string) error {
 	if lang != "en" {
 		lang = "ko"
 	}
-	model = strings.TrimSpace(model)
-	if model == "" {
-		model = defaultOpenRouterModel
-	}
+
 	imageValue := "false"
 	if imageEnabled {
 		imageValue = "true"
 	}
 
-	content := "[anydesk]\r\npassword=" + p + "\r\n\r\n[general]\r\nlanguage=" + lang + "\r\nimage_analysis=" + imageValue + "\r\n\r\n[openrouter]\r\nmodel=" + model + "\r\n"
+	content := "[anydesk]\r\npassword=" + p + "\r\n\r\n[general]\r\nlanguage=" + lang + "\r\nimage_analysis=" + imageValue + "\r\n\r\n[openrouter]\r\nmodel=" + model.RouterModel + "\r\n\r\n[ai]\r\nprovider=" + strings.ToLower(model.Provider) + "\r\n\r\n[openai]\r\nmodel=" + model.OpenAIModel + "\r\n"
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
 		return fmt.Errorf(currentMessages().errConfigSave, err)
 	}
@@ -133,7 +138,7 @@ func persistConfig() error {
 	if err := validateAnyDeskPasswordInput(cleanPassword); err != nil {
 		return err
 	}
-	if err := saveConfig(configPath, cleanPassword, language, imageAnalysisEnabled, openRouterModel); err != nil {
+	if err := saveConfig(configPath, cleanPassword, language, imageAnalysisEnabled, aiConfig); err != nil {
 		return err
 	}
 	password = cleanPassword

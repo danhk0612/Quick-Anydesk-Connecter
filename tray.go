@@ -44,6 +44,9 @@ func mainWindowProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintpt
 		handleUpdateDownloadResult()
 		return 0
 	case WM_TRAYICON:
+		if dialogActive {
+			return 0
+		}
 		switch uint32(lParam) {
 		case WM_RBUTTONUP, WM_CONTEXTMENU:
 			showTrayMenu(hwnd)
@@ -106,7 +109,9 @@ func handleClipboardImageReady() {
 	}
 	lastClipboardImageHash = pending.hash
 	lastClipboardImageAt = time.Now()
-	approved, err := showImagePreviewConfirm(pending.img)
+	provider := aiConfig.Provider
+	model := aiConfig.model(provider)
+	approved, err := showImagePreviewConfirm(pending.img, provider)
 	if err != nil {
 		showError(err.Error())
 		return
@@ -116,8 +121,15 @@ func handleClipboardImageReady() {
 	}
 	imageAnalysisBusy = true
 	refreshTrayAppearance()
+	key, err := loadAPIKey(provider)
+	if err != nil {
+		imageAnalysisBusy = false
+		refreshTrayAppearance()
+		showError(err.Error())
+		return
+	}
 	go func(data []byte) {
-		result, err := analyzeImageForAnyDesk(data)
+		result, err := analyzeImageForAnyDesk(data, provider, model, key)
 		analysisResultMu.Lock()
 		analysisResult = result
 		analysisErr = err
@@ -139,7 +151,7 @@ func handleImageAnalysisResult() {
 		return
 	}
 	if !isAnyDeskID(result) {
-		showImageAnalysisError(errOpenRouterInvalidResponse)
+		showImageAnalysisError(errAIInvalidResponse)
 		return
 	}
 	confirmAndConnect(result)
@@ -181,6 +193,44 @@ func connectTarget(target string) {
 	}
 }
 
+func createProviderMenu() uintptr {
+	providerMenu, _, _ := procCreatePopupMenu.Call()
+	if providerMenu == 0 {
+		return 0
+	}
+	for _, item := range []struct {
+		name string
+		id   uintptr
+	}{{openRouter, ID_TRAY_OPENROUTER}, {openAI, idTrayOpenAI}} {
+		flags := uintptr(MF_STRING)
+		if item.name == aiConfig.Provider {
+			flags |= MF_CHECKED
+		}
+		procAppendMenuW.Call(providerMenu, flags, item.id, uintptr(unsafe.Pointer(utf16Ptr(item.name))))
+	}
+
+	return providerMenu
+}
+
+func chooseInitialProvider() string {
+	menu := createProviderMenu()
+	if menu == 0 {
+		return ""
+	}
+	defer procDestroyMenu.Call(menu)
+	var pt point
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	procSetForegroundWindow.Call(mainWindow)
+	cmd, _, _ := procTrackPopupMenu.Call(menu, TPM_RIGHTBUTTON|TPM_RETURNCMD, uintptr(pt.x), uintptr(pt.y), 0, mainWindow, 0)
+	switch cmd {
+	case ID_TRAY_OPENROUTER:
+		return openRouter
+	case idTrayOpenAI:
+		return openAI
+	}
+	return ""
+}
+
 func showTrayMenu(hwnd uintptr) {
 	menu, _, _ := procCreatePopupMenu.Call()
 	if menu == 0 {
@@ -215,7 +265,10 @@ func showTrayMenu(hwnd uintptr) {
 	procAppendMenuW.Call(menu, imageFlags, ID_TRAY_IMAGE_ANALYSIS, uintptr(unsafe.Pointer(ptr(m.trayImageAnalysis))))
 	procAppendMenuW.Call(menu, startupFlags, ID_TRAY_STARTUP, uintptr(unsafe.Pointer(ptr(trayStartupText()))))
 	procAppendMenuW.Call(menu, MF_STRING, ID_TRAY_CHANGE_PASSWORD, uintptr(unsafe.Pointer(ptr(m.trayChangePassword))))
-	procAppendMenuW.Call(menu, MF_STRING, ID_TRAY_OPENROUTER, uintptr(unsafe.Pointer(ptr(m.trayOpenRouter))))
+	providerMenu := createProviderMenu()
+	if providerMenu != 0 {
+		procAppendMenuW.Call(menu, MF_POPUP, providerMenu, uintptr(unsafe.Pointer(ptr(m.trayAISettings))))
+	}
 	procAppendMenuW.Call(menu, MF_STRING, ID_TRAY_CHECK_UPDATE, uintptr(unsafe.Pointer(ptr(trayCheckUpdateText()))))
 	procAppendMenuW.Call(menu, MF_SEPARATOR, 0, 0)
 	procAppendMenuW.Call(menu, MF_STRING, ID_TRAY_SETTINGS_BACKUP, uintptr(unsafe.Pointer(ptr(sm.backupMenu))))
@@ -241,7 +294,7 @@ func showTrayMenu(hwnd uintptr) {
 			if messageBoxResult(mainWindow, currentMessages().imagePrivacyNotice, "Quick Anydesk Connect", MB_OKCANCEL|MB_ICONQUESTION|MB_TOPMOST|MB_SETFOREGROUND) != IDOK {
 				break
 			}
-			if ensureOpenRouterReady() {
+			if ensureAIReady() {
 				if err := setImageAnalysisEnabled(true); err != nil {
 					showError(err.Error())
 				}
@@ -277,7 +330,9 @@ func showTrayMenu(hwnd uintptr) {
 			}
 		}
 	case ID_TRAY_OPENROUTER:
-		configureOpenRouter()
+		configureAI(openRouter)
+	case idTrayOpenAI:
+		configureAI(openAI)
 	case ID_TRAY_CHECK_UPDATE:
 		startUpdateCheck()
 	case ID_TRAY_SETTINGS_BACKUP:

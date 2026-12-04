@@ -17,10 +17,10 @@ It watches the clipboard for newly copied AnyDesk addresses, including 9- or 10-
 - Starts AnyDesk first when AnyDesk has been fully exited, then connects after initialization
 - Checked Windows startup toggle
 - Manual update checks through GitHub Releases with SHA-256 verification, self-replacement, progress/status display, cancellation before replacement, and automatic restart countdown
-- Clipboard image preview with explicit approval before OpenRouter Vision analysis
-- OpenRouter API Key stored in Windows Credential Manager
+- Clipboard image preview with explicit approval before image analysis by OpenAI or OpenRouter
+- Separate provider API keys stored in Windows Credential Manager
 - Settings reset, backup, and restore
-- Context-specific OpenRouter, network, and analysis errors
+- Context-specific AI provider, network, and analysis errors
 - Korean and English UI
 - Language switching from the tray menu without restarting
 - Korean is the default language
@@ -62,7 +62,7 @@ The manual dialog accepts both numeric IDs and AnyDesk Alias addresses.
 - Image Auto Analysis
 - Run at Startup
 - Change Default Password
-- OpenRouter Settings
+- AI Settings → OpenRouter / OpenAI
 - Check for Updates
 - Back Up Settings
 - Restore Settings
@@ -90,8 +90,14 @@ password=YOUR_PASSWORD
 language=ko
 image_analysis=false
 
+[ai]
+provider=openrouter
+
 [openrouter]
 model=google/gemma-4-26b-a4b-it:free
+
+[openai]
+model=
 ```
 
 Supported language values:
@@ -106,28 +112,30 @@ If `[general]` or `language` is missing, Korean is used.
 
 ### Settings backup, restore, and reset
 
-**Back Up Settings** stores the current AnyDesk default password, language, image-analysis setting, OpenRouter model, and the OpenRouter API Key from Windows Credential Manager in a `.qacbackup` file. The **Run at Startup** registration is not included in backup, restore, or reset.
+**Back Up Settings** stores the current AnyDesk default password, language, image-analysis setting, active provider, both model settings, and saved provider keys from Windows Credential Manager in a `.qacbackup` file. The **Run at Startup** registration is not included in backup, restore, or reset.
 
-**Restore Settings** validates the selected backup before replacing the active settings and OpenRouter API Key. **Reset Settings** clears application settings and the OpenRouter API Key, then asks for a new default AnyDesk password.
+**Restore Settings** validates the selected backup before replacing the active settings and both provider keys. **Reset Settings** clears application settings and both provider keys, then asks for a new default AnyDesk password.
 
 > [!IMPORTANT]
-> `.qacbackup` files contain the AnyDesk default password and OpenRouter API Key in readable form. Do not share them and keep them in a secure location.
+> `.qacbackup` files contain the AnyDesk default password and both provider keys in readable form. Do not share them and keep them in a secure location.
 
 ## Image Auto Analysis
 
 Image Auto Analysis is disabled by default and can be enabled from the tray menu.
 
-On first activation, enter an OpenRouter API Key. The key is validated with the non-inference `GET /api/v1/key` endpoint and stored in Windows Credential Manager instead of `config.ini`.
+Choose OpenRouter or OpenAI under **AI Settings**. The check mark indicates the active provider. Saving switches providers and stores each key separately in Windows Credential Manager. Existing settings and v1 backups default to OpenRouter.
 
-Clipboard images are **not** sent automatically. The application first displays the copied image with **Analyze / Ignore** controls. The image is sent to OpenRouter only after you explicitly choose **Analyze**. The preview uses high-quality interpolation when scaled to fit the window. For analysis, only oversized images are downscaled while preserving aspect ratio, with the longest side capped at 1600 px; smaller images are never enlarged.
+Clipboard images are **not** sent automatically. The application first displays the copied image with **Analyze / Ignore** controls. The image is sent to the selected provider only after you explicitly choose **Analyze**. The preview uses high-quality interpolation when scaled to fit the window. For analysis, only oversized images are downscaled while preserving aspect ratio, with the longest side capped at 1600 px; smaller images are never enlarged.
 
 Image analysis remains focused on reading numeric AnyDesk IDs from screenshots. Alias detection is applied to clipboard text and manual address entry, not to image-analysis results.
 
-In **OpenRouter Settings**, you can enter both the API Key and the model ID directly. The dialog also includes a button that opens the OpenRouter API Keys page. The default model is `google/gemma-4-26b-a4b-it:free`, but the model field is not restricted to a predefined list. Any OpenRouter model that accepts image input can be entered.
+In **AI Settings → OpenRouter**, you can enter both the API Key and the model ID directly. The dialog also includes a button that opens the OpenRouter API Keys page. The default model is `google/gemma-4-26b-a4b-it:free`, but the model field is not restricted to a predefined list. Any OpenRouter model that accepts image input can be entered.
 
-### Suggested image-capable models
+Under **AI Settings → OpenAI**, entering a key automatically loads the models available to that account. Search by any part of the ID, select a chat model that supports image input, and save. The catalog can also contain models for other tasks.
 
-The following are practical examples for reading a short AnyDesk address from a screenshot. Model availability, pricing, rate limits, and IDs can change, so verify the current model page on OpenRouter before relying on one.
+### Suggested OpenRouter image models
+
+The following OpenRouter models are practical examples for reading a short AnyDesk address from a screenshot. Model availability, pricing, rate limits, and IDs can change, so verify the current model page on OpenRouter before relying on one.
 
 | Model ID | Cost | Notes |
 | --- | --- | --- |
@@ -136,12 +144,12 @@ The following are practical examples for reading a short AnyDesk address from a 
 | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | Free | General multimodal model that accepts image input. |
 | `google/gemini-2.5-flash-lite` | Paid, low cost | Stable fallback observed to work well for this simple number-extraction task. |
 
-If a free model returns an upstream provider rate-limit error, wait and retry or change the model in **OpenRouter Settings**. The program distinguishes this from a general OpenRouter/account rate limit and shows the provider response when available.
+If a free model returns an upstream provider rate-limit error, wait and retry or change the model in **AI Settings → OpenRouter**. The program distinguishes this from a general OpenRouter/account rate limit and shows the provider response when available.
 
 > [!IMPORTANT]
-> Approved clipboard images are sent to OpenRouter and the selected model provider. Free model providers may apply their own logging, retention, availability, and rate-limit policies. Avoid analyzing sensitive images unless you are comfortable sending them to the configured external service.
+> Approved clipboard images are sent to OpenAI when selected, or to OpenRouter and its selected model provider. Free model providers may apply their own logging, retention, availability, and rate-limit policies. Avoid analyzing sensitive images unless you are comfortable sending them to the configured external service.
 
-OpenRouter is a separate service and API usage may incur charges. Create or manage an API key at <https://openrouter.ai/settings/keys>.
+OpenAI and OpenRouter are separate services and API usage may incur charges. Create or manage an API key at <https://openrouter.ai/settings/keys>.
 
 ## AnyDesk address detection
 
